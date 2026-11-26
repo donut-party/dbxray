@@ -12,3 +12,11 @@ jobs:
     secrets: inherit
     with:
       test-cljs: false
+      # mysql-test needs a MySQL server. The runner image ships MySQL 8
+      # (root/root, stopped by default). The test uses mysql-connector-java
+      # 5.1, which can't do MySQL 8's default caching_sha2_password auth, so
+      # root is switched to mysql_native_password.
+      setup-command: |
+        sudo systemctl start mysql.service
+        mysql -uroot -proot -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'root'; CREATE DATABASE IF NOT EXISTS dbxray_test;"
+        echo "MYSQL_ROOT_PASSWORD=root" >> "$GITHUB_ENV"
