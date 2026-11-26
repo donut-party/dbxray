@@ -12,11 +12,20 @@ jobs:
     secrets: inherit
     with:
       test-cljs: false
-      # mysql-test needs a MySQL server. The runner image ships MySQL 8
-      # (root/root, stopped by default). The test uses mysql-connector-java
-      # 5.1, which can't do MySQL 8's default caching_sha2_password auth, so
-      # root is switched to mysql_native_password.
+      # mysql-test needs a MySQL server, which CircleCI ran as a mysql:8.0
+      # service container. The test uses mysql-connector-java 5.1, which
+      # can't do caching_sha2_password auth, so the server defaults to
+      # mysql_native_password (the runner image's own MySQL is 8.4, which
+      # doesn't load that plugin at all).
       setup-command: |
-        sudo systemctl start mysql.service
-        mysql -uroot -proot -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'root'; CREATE DATABASE IF NOT EXISTS dbxray_test;"
+        docker run -d --name mysql -p 3306:3306 \
+          -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=dbxray_test \
+          mysql:8.0 --default-authentication-plugin=mysql_native_password
+        # Probe over TCP: during first-start init the image runs a
+        # temporary server that only listens on the unix socket.
+        for i in $(seq 1 60); do
+          docker exec mysql mysql -h127.0.0.1 -uroot -proot -e 'SELECT 1' dbxray_test >/dev/null 2>&1 && break
+          sleep 2
+        done
+        docker exec mysql mysql -h127.0.0.1 -uroot -proot -e 'SELECT 1' dbxray_test
         echo "MYSQL_ROOT_PASSWORD=root" >> "$GITHUB_ENV"
